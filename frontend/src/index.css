@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; }
+main { max-width: 960px; margin: 0 auto; padding: 1rem; }
+.upload { display: block; padding: 1rem; text-align: center; border-radius: 12px;
+  background: #6d28d9; color: white; font-weight: 600; cursor: pointer; }
+progress { width: 100%; margin-top: 0.5rem; }
+.grid { display: grid; gap: 0.75rem; margin-top: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+article { min-width: 0; }
+img, video { width: 100%; aspect-ratio: 3 / 4; object-fit: contain;
+  background: #000; border-radius: 8px; }
+small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

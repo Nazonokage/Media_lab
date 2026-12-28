@@ -1,0 +1,6 @@
+.venv/
+uploads/
+node_modules/
+dist/
+__pycache__/
+.github/modernize/
