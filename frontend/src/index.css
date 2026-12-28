@@ -107,3 +107,25 @@ h2 span { color: #a1a1aa; font-weight: 400; }
   .viewer[open], .notice, .tile.new { animation-name: fade-in; }
   .viewer.closing, .notice.leaving { animation-name: fade-out; }
 }
+
+
+/* timeline steps and dots */
+.path { padding-bottom: 45vh; }
+.path li { position: relative; opacity: 0.35; translate: -12px 0;
+  transition: opacity 300ms cubic-bezier(0.23, 1, 0.32, 1), translate 300ms cubic-bezier(0.23, 1, 0.32, 1); }
+.path li.reached { opacity: 1; translate: 0 0; }
+.path li::before { content: ""; position: absolute; z-index: 1; left: -2rem; top: 0.25rem; width: 11px; height: 11px;
+  border-radius: 50%; background: #3f3b4d; scale: 0.6; transition: scale 200ms ease-out, background-color 200ms; }
+.path li.reached::before { scale: 1; background: var(--accent); }
+
+/* hover, mouse only */
+.tile img, .tile video { transition: transform 200ms ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover img, .tile:hover video { transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path li { translate: 0 0; }
+  .path li::before { scale: 1; }
+  .tile:hover img, .tile:hover video { transform: none; }
+}

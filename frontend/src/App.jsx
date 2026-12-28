@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Reveal from "./Reveal.jsx";
 import Hero from "./Hero.jsx";
+import Timeline from "./Timeline.jsx";
 
 const MAX_MB = 95;
 const isVideo = (name) => /\.(mp4|webm|mov)$/i.test(name);
@@ -11,50 +12,16 @@ const GROUPS = [
   ["Photos", (name) => !isVideo(name) && !isGif(name)],
   ["GIFs", isGif],
 ];
-const STEPS = [
-  ["Your phone", "You pick a file and the browser sends it."],
-  ["Nginx", "The front door. It checks your password and passes uploads on."],
-  ["Gunicorn and Flask", "They check the file type and give it a safe name."],
-  ["Disk", "The file is saved, and Nginx serves it back to the gallery."],
-];
-
-function Thumb({ name }) {
-  return isVideo(name) ? (
-    <video src={`${mediaUrl(name)}#t=1`} preload="metadata" muted playsInline />
-  ) : (
-    <img src={mediaUrl(name)} alt="" loading="lazy" />
-  );
-}
-
-// Writes scroll progress (0 to 1) into the CSS variable --p
-function useScrollProgress(measure) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const update = () => {
-      const p = measure(ref.current.getBoundingClientRect(), window.innerHeight);
-      ref.current.style.setProperty("--p", Math.min(1, Math.max(0, p)));
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, []);
-  return ref;
-}
 
 export default function App() {
-  const [files, setFiles] = useState(null); // null = still loading
+  const [files, setFiles] = useState(null);
   const [canUpload, setCanUpload] = useState(false);
-  const [progress, setProgress] = useState(null); // null = not uploading
+  const [progress, setProgress] = useState(null);
   const [notice, setNotice] = useState(null);
   const [selected, setSelected] = useState(null);
   const [newest, setNewest] = useState(null);
   const input = useRef(null);
   const viewer = useRef(null);
-  const path = useScrollProgress((box, screen) => (screen * 0.7 - box.top) / box.height);
 
   async function load() {
     try {
@@ -76,7 +43,6 @@ export default function App() {
     load();
   }, []);
 
-  // success messages stay 2.5s, then animate out; errors stay
   useEffect(() => {
     if (!notice || notice.error) return;
     const timer = setTimeout(
@@ -90,12 +56,10 @@ export default function App() {
     if (selected) viewer.current.showModal();
   }, [selected]);
 
-  // jump to the file that was just uploaded
   useEffect(() => {
     if (newest) document.querySelector(".tile.new")?.scrollIntoView({ block: "center" });
   }, [newest]);
 
-  // wait for the closing animation before really closing
   function closeViewer() {
     viewer.current.classList.add("closing");
     setTimeout(() => viewer.current?.close(), 200);
@@ -145,7 +109,7 @@ export default function App() {
           if (group.length === 0) return null;
           return (
             <section key={title}>
-              <h2>{title} <span>{group.length}</span></h2>
+              <Reveal as="h2">{title} <span>{group.length}</span></Reveal>
               <ul className="grid">
                 {group.map((name, i) => (
                   <Reveal key={name} delay={(i % 3) * 60}>
@@ -154,8 +118,14 @@ export default function App() {
                       onClick={() => setSelected(name)}
                       aria-label={`Open ${name}`}
                     >
-                      <Thumb name={name} />
-                      {isVideo(name) && <span className="badge">▶</span>}
+                      {isVideo(name) ? (
+                        <>
+                          <video src={`${mediaUrl(name)}#t=1`} preload="metadata" muted playsInline />
+                          <span className="badge">▶</span>
+                        </>
+                      ) : (
+                        <img src={mediaUrl(name)} alt="" loading="lazy" />
+                      )}
                     </button>
                   </Reveal>
                 ))}
@@ -165,14 +135,7 @@ export default function App() {
         })}
       </main>
 
-      <section className="path" ref={path}>
-        <h2>Where an upload goes on the server</h2>
-        <ol>
-          {STEPS.map(([title, text]) => (
-            <li key={title}><h3>{title}</h3><p>{text}</p></li>
-          ))}
-        </ol>
-      </section>
+      <Timeline />
 
       {notice && (
         <p className={`notice${notice.error ? " error" : ""}${notice.leaving ? " leaving" : ""}`} role="status">
