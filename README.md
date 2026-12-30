@@ -356,6 +356,74 @@ sudo systemctl restart gunicorn-media-lab
 | Phone can't connect | VM is Bridged; same Wi-Fi; VPN off |
 | MariaDB fails on WSL (missing `/run/mariadbd`) | Add `d /run/mariadbd 0755 mysql mysql -` to `/etc/tmpfiles.d/mariadbd.conf` |
 
+## Deployment notes from the Mint VM
+
+Problems hit on the first real deployment.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Could not open ... '/backend/requirements.txt'`, or service fails with `status=200/CHDIR` | `$REPO` was empty in that terminal | `export REPO=~/Downloads/Media_lab`. Service files need full paths |
+| `Could not resolve host`, but `ping 8.8.8.8` works | `/etc/resolv.conf` was a broken link | See below |
+| `Unknown command verb` | `enable` was left out | `sudo systemctl enable --now gunicorn-media-lab` |
+| `bad unit file setting` or `Unknown key name` | Typos (`ExeStart`, `restart=`, `newtwork.target`, `confy.py`). Keys are case-sensitive | `sudo nano` the file, then verify and reload |
+| `source` fails while installing `nvm` | Commands were pasted before the download finished | Run them one line at a time |
+
+**DNS fix.** This gets downloads working. It leaves a fixed DNS server in place:
+
+```bash
+sudo rm -f /etc/resolv.conf
+echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
+```
+
+To return to automatic DNS later, if `systemctl is-active systemd-resolved` says `active`:
+
+```bash
+sudo ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+```
+
+**Check a service file after editing:**
+
+```bash
+sudo systemd-analyze verify /etc/systemd/system/gunicorn-media-lab.service
+sudo systemctl daemon-reload
+sudo systemctl restart gunicorn-media-lab
+```
+
+**Working service file** (for user `tawo`):
+
+```ini
+[Unit]
+Description=Media Lab (Gunicorn)
+After=network.target mariadb.service
+
+[Service]
+User=tawo
+WorkingDirectory=/home/tawo/Downloads/Media_lab/backend
+EnvironmentFile=/home/tawo/.medialab.env
+ExecStart=/home/tawo/venvs/media-lab/bin/gunicorn -c gunicorn.conf.py app:app
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Optional: a friendly name
+
+This lets you use `http://medialab.local` in place of the IP address:
+
+```bash
+sudo hostnamectl set-hostname medialab
+sudo sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tmedialab/' /etc/hosts
+sudo systemctl enable --now avahi-daemon
+sudo systemctl restart avahi-daemon
+```
+
+If `ufw` is active, also run `sudo ufw allow 5353/udp` and `sudo ufw allow 80/tcp`. Some Android phones and browsers do not resolve `.local` names, so use the IP address there.
+
+### Start and shutdown
+
+Nginx, MariaDB and Gunicorn are enabled, so they start when the VM boots. Shut down with `sudo shutdown -h now` or from the Mint menu.
+
 ## Known limitations
 
 - Plain HTTP, so use throwaway passwords
