@@ -22,15 +22,67 @@ A small self-hosted media app: upload photos and short videos, control who sees 
 | Web server | Nginx |
 | Machines | WSL2 Kali (development), Linux Mint VM (deployment) |
 
-## How a request flows
+## Architecture
 
 ```text
-Phone → Nginx :80 ─┬─ /              built React files (/srv/media-lab/dist)
-                   └─ /api/, /media/ Gunicorn + Flask :5000 → MariaDB
-                                                           → backend/uploads
+Browser (phone or PC)
+   | HTTP, port 80
+   v
+Nginx ---- /  --------------> /srv/media-lab/dist   (built React)
+   |
+   +------ /api/, /media/ --> Gunicorn 127.0.0.1:5000
+                                 | runs
+                                 v
+                              Flask --> MariaDB (users, owners, shares, comments)
+                                    --> backend/uploads (the media files)
 ```
 
-Media goes through Flask so that permissions are checked on every file.
+| Part | Why it is there |
+|---|---|
+| Nginx | The only thing the network can reach. Sends static files itself and forwards the rest |
+| Gunicorn | Runs several Flask workers. Flask's built-in server is only for development |
+| Flask | The rules: who is logged in, who may see or change a file |
+| MariaDB | Remembers information about files. The files themselves stay on disk |
+| systemd | Starts services at boot and restarts Gunicorn if it fails |
+
+**Logging in:** the browser sends your name and password to `/api/login`. Flask compares the password with the stored hash and sets a signed cookie, which the browser sends with later requests.
+
+**Uploading:** Nginx checks the size, Flask checks login and file type, saves the file under a safe unused name, and records you as its owner. It starts private.
+
+**Viewing:** every `/media/` request passes through Flask, which returns 404 if you are not allowed to see the file.
+
+**Development differs:** Vite serves React on port 5173 and forwards `/api` and `/media` to Flask. Nginx is not involved.
+
+## What the commands do
+
+| Command | What it does |
+|---|---|
+| `sudo` | Runs one command as administrator |
+| `apt update` / `apt install` | Refreshes the package list / installs programs |
+| `systemctl enable --now X` | Starts service X now and at every boot |
+| `systemctl restart X`, `is-active X` | Restarts a service / says whether it runs |
+| `systemctl daemon-reload` | Makes systemd re-read service files you changed |
+| `journalctl -u X -n 30` | Shows the last 30 log lines of a service |
+| `git clone`, `git pull` | Downloads the project / fetches new changes |
+| `git add`, `commit`, `push` | Selects changes, saves a snapshot, sends it to GitHub |
+| `sudo mariadb` | Opens the database as administrator |
+| `mariadb-dump --no-data` | Exports table structure without the rows |
+| `python3 -m venv` | Creates a private Python environment for the project |
+| `pip install -r requirements.txt` | Installs the Python packages listed in the file |
+| `set -a; source FILE; set +a` | Loads the settings in FILE so programs can read them |
+| `chmod 600 FILE` | Only the owner can read or write the file |
+| `chmod -R a+rX DIR` | Everyone can read the files and enter the folders |
+| `flask --app app create-admin` | Adds an admin account with a hashed password |
+| `gunicorn -c gunicorn.conf.py app:app` | Runs the `app` object from `app.py` |
+| `nvm install 24` | Installs Node.js version 24 |
+| `npm install` / `npm run build` | Downloads frontend packages / builds the files in `dist/` |
+| `cp -r dist/. DEST` | Copies the contents of `dist` into DEST |
+| `tee FILE` | Writes text into a file; with `sudo`, into protected ones |
+| `<< 'EOF' ... EOF` | Feeds all the lines in between into a command |
+| `ln -sf` | Creates a shortcut; here it switches an Nginx site on |
+| `nginx -t` | Checks the Nginx config before you restart |
+| `curl` | Requests a web address from the terminal |
+| `hostname -I` | Shows the machine's IP addresses |
 
 ## Project layout
 
@@ -68,7 +120,17 @@ deploy/
 
 Set the VM's network adapter to **Bridged**. The commands assume the repo is in `~/Downloads/Media_lab`; change `REPO` if yours is elsewhere.
 
+**Get the code first** (skip if you already cloned it). This downloads the project into `~/Downloads`. If GitHub rejects your password, use an access token.
+
+```bash
+sudo apt install -y git
+cd ~/Downloads
+git clone https://github.com/Nazonokage/Media_lab.git
+```
+
 ### 1. Packages
+
+**Why:** Installs the web server, database and Python tools. `enable --now` starts Nginx and MariaDB now and after every reboot. `export REPO` saves the project path for later commands.
 
 ```bash
 sudo apt update
@@ -77,7 +139,16 @@ sudo systemctl enable --now nginx mariadb
 export REPO=~/Downloads/Media_lab
 ```
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `Could not get lock` | Update Manager is still running. Wait for it to finish, then retry. |
+| `Unable to locate package` | Run `sudo apt update` again and check the internet connection. |
+
 ### 2. Database
+
+**Why:** Creates an empty database and a limited user for the app. The app can change rows but cannot drop tables, so a bug does less damage. The last command creates the tables.
 
 ```bash
 sudo mariadb << 'EOF'
@@ -91,7 +162,17 @@ sudo mariadb medialab < $REPO/deploy/schema.sql
 
 `okayokay` is a prototype password. Use a different one for anything real.
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `Table ... already exists` | The schema is already loaded. Skip that command. |
+| `Access denied for user 'medialab'` | The password differs from `DB_PASSWORD`. Reset it with `ALTER USER 'medialab'@'localhost' IDENTIFIED BY '...';`. |
+| `schema.sql: No such file` | `REPO` points to the wrong folder. Check with `ls $REPO/deploy`. |
+
 ### 3. Python packages and settings
+
+**Why:** A virtual environment keeps this project's Python packages apart from the system's. The settings file holds secrets outside the repository, and `chmod 600` hides it from other users.
 
 ```bash
 python3 -m venv ~/venvs/media-lab
@@ -107,7 +188,16 @@ chmod 600 ~/.medialab.env
 
 Find your socket path with `sudo mariadb -e "SELECT @@socket;"`.
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `externally-managed-environment` | You used the system `pip`. Use `~/venvs/media-lab/bin/pip`. |
+| `ensurepip is not available` | Install `python3-venv`, then create the environment again. |
+
 ### 4. Create the admin
+
+**Why:** Makes the first admin from the terminal, so there is no default password and the website cannot create admins.
 
 ```bash
 cd $REPO/backend
@@ -115,7 +205,16 @@ set -a; source ~/.medialab.env; set +a
 ~/venvs/media-lab/bin/flask --app app create-admin
 ```
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `KeyError: 'DB_PASSWORD'` | Load the settings again with `set -a; source ~/.medialab.env; set +a`. Each new terminal needs it. |
+| `Can't connect ... No such file` | Wrong `DB_SOCKET`, or MariaDB is stopped. |
+
 ### 5. Build the frontend
+
+**Why:** React source cannot be served as it is. `npm run build` turns it into plain files, which go to `/srv`, a standard place for data a server hands out.
 
 Vite needs Node 20.19+ or 22.12+, which may be newer than what `apt` provides, so use nvm.
 
@@ -132,7 +231,17 @@ sudo cp -r dist/. /srv/media-lab/dist/
 sudo chmod -R a+rX /srv/media-lab
 ```
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `nvm: command not found` | Run `source ~/.nvm/nvm.sh` or open a new terminal. |
+| Vite reports an old Node version | Run `nvm use 24`. |
+| The old design still shows | Copy `dist` again and press `Ctrl+F5`. |
+
 ### 6. Run Flask as a service
+
+**Why:** A systemd service starts Flask at boot and restarts it if it crashes, so no terminal has to stay open.
 
 ```bash
 sudo tee /etc/systemd/system/gunicorn-media-lab.service > /dev/null << EOF
@@ -154,7 +263,17 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now gunicorn-media-lab
 ```
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `failed` or restarting | Read `sudo journalctl -u gunicorn-media-lab -n 30`. |
+| `Address already in use` | A Gunicorn started by hand is still running. Stop it with `Ctrl+C`. |
+| Edited the service, nothing changed | Run `sudo systemctl daemon-reload`, then restart it. |
+
 ### 7. Nginx
+
+**Why:** Tells Nginx to serve the built files and forward `/api/` and `/media/` to Flask. Removing the default site frees port 80, and `nginx -t` catches mistakes before the restart.
 
 ```bash
 sudo tee /etc/nginx/sites-available/media-lab > /dev/null << 'EOF'
@@ -176,7 +295,17 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl restart nginx
 ```
 
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| Nginx welcome page | The default site is still enabled, or Nginx was not restarted. |
+| `500` or `403` on the page | Check `sudo tail -n 20 /var/log/nginx/error.log`. Run the `chmod` from step 5. |
+| `413` on upload | The file is over 95 MB. |
+
 ### 8. Check
+
+**Why:** Tests each layer: the services, then Nginx through to Flask, then finds the address for your phone.
 
 ```bash
 systemctl is-active nginx mariadb gunicorn-media-lab
@@ -185,6 +314,14 @@ hostname -I
 ```
 
 Open `http://<that IP>` on your phone, on the same Wi-Fi.
+
+**Possible issues**
+
+| If you see | Do this |
+|---|---|
+| `502 Bad Gateway` | Gunicorn is not running. See step 6. |
+| `hostname -I` shows `10.0.2.15` | The VM is still on NAT. Switch to Bridged and reboot. |
+| Phone times out | Same Wi-Fi, VPN off, and check the firewall with `sudo ufw status`. If active: `sudo ufw allow 80/tcp`. |
 
 ## Development on WSL Kali
 
