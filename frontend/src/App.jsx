@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Reveal from "./Reveal.jsx";
 import Hero from "./Hero.jsx";
 import Timeline from "./Timeline.jsx";
+import FilePanel from "./FilePanel.jsx";
 
 const MAX_MB = 95;
 const isVideo = (name) => /\.(mp4|webm|mov)$/i.test(name);
@@ -169,6 +170,7 @@ export default function App() {
           ) : (
             <img src={mediaUrl(selected)} alt={selected} />
           )}
+          <FilePanel key={selected} name={selected} />
         </dialog>
       )}
     </>
